@@ -34,6 +34,7 @@ param(
     [switch]$SinDlss,
     [switch]$Generar,
     [switch]$Teclado,
+    [switch]$ConRayos,
     # (Kept so older commands still run: frame generation is off unless -Generar.)
     [switch]$SinGenerar,
     [ValidateSet('quality', 'balanced', 'performance')][string]$Dlss = 'quality',
@@ -87,6 +88,15 @@ $scaled.VICTORY_PLACED_FILL_REDIRECT = '1'
 # shots, at more CPU: the cutscene's first 45 frame lines at a median of 12.4
 # fps against 14.2 with the guard (11.0 before the read-through above).
 if (-not $Guardia) { $scaled.VICTORY_TEXTURE_GUARD = '0' }
+# Without the title's ray tracing nothing reads what its 41 skinning passes for
+# the ray structures and the probes' gather copies make, and they ran every
+# frame all the same (scripts\rt_work_off_hashes.txt, from Dathinel/victory-4gb
+# by way of cool_fox 92dee80e). Left out, 2026-11-28 driving into town: the card
+# from about 95% busy to 66%, the same picture; frames as before, since the
+# thread that submits is the limit then (-ConRayos runs them again).
+if (-not $ConRayos -and -not $Mas.ContainsKey('VICTORY_SKIP_PIPELINES')) {
+    $scaled.VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'scripts\rt_work_off_hashes.txt') -Raw).Trim()
+}
 # Mouse and keyboard (VIctory-NVIDIA 4715a428): the bindings beside this script.
 if ($Teclado) { $scaled.VICTORY_MNK_BINDINGS = Join-Path $PSScriptRoot 'bindings.ini' }
 foreach ($k in $Mas.Keys) { $scaled[$k] = $Mas[$k] }
