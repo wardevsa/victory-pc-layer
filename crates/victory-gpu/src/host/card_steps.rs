@@ -886,7 +886,7 @@ fn verify_redirect(
     runs: &[&HostList],
     step: (usize, usize),
     resolved: &Arc<Shadow>,
-) -> Result<(), &'static str> {
+) -> Result<Vec<(usize, usize)>, &'static str> {
     let list = runs
         .iter()
         .find(|l| std::ptr::from_ref::<HostList>(l) as usize == step.0)
@@ -896,14 +896,20 @@ fn verify_redirect(
         return Err("the placed copy's recorded step is missing");
     };
     require_recorded_source(placed.source.as_ref(), resolved)?;
-    let _mapping = crate::watch::title_memory_reading_now()
+    // Only the placed copy's own regions held still (`watch::MAPPING`, by
+    // region): it was all of title memory, and while the world streamed in
+    // (driving the boat into the town, 2026-11-28) the runtime was remapping
+    // somewhere at nearly every check, so the fill went back to waiting for
+    // the flights, 13-25 ms a frame.
+    let ranges = vec![(placed.src, placed.len), (placed.dst, placed.len)];
+    let _mapping = crate::watch::title_memory_reading_now_of(&ranges)
         .ok_or("title memory is being remapped while redirecting a fill")?;
     if crate::inplace::has_alias(placed.src, placed.src + placed.len)
         || crate::inplace::has_alias(placed.dst, placed.dst + placed.len)
     {
         return Err("a redirected fill depends on a placed copy of aliased title memory");
     }
-    Ok(())
+    Ok(ranges)
 }
 
 /// A step done on the card.
@@ -1138,10 +1144,13 @@ impl Host {
         if chosen.is_empty() {
             return Ok(None);
         }
-        let mapping = chosen.iter().any(|step| step.redirect.is_some())
-            .then(crate::watch::changes);
+        // The regions the redirected fills read and depend on, and their
+        // mapping generation when looked at: none of them may change before
+        // the steps are recorded (`watch::mapping_generation`; it was the
+        // count of changes anywhere, `watch::changes`).
+        let mut redirected: Vec<(Vec<(usize, usize)>, u64)> = Vec::new();
         #[cfg(feature = "diagnostics")]
-        if mapping.is_some() {
+        if chosen.iter().any(|step| step.redirect.is_some()) {
             trace.planned(&chosen);
         }
         spent.next("steps on the card: what holds their bytes");
@@ -1176,6 +1185,11 @@ impl Host {
                 return Err("nothing to read");
             }
             let read_src = redirect.map_or(src, |redirect| redirect.address);
+            if redirect.is_some() {
+                let read = vec![(read_src, len)];
+                let generation = crate::watch::mapping_generation(&read);
+                redirected.push((read, generation));
+            }
             let from = match held.get(&(read_src, len)) {
                 Some(from) => from.clone(),
                 None => {
@@ -1185,7 +1199,9 @@ impl Host {
                 }
             };
             if let Some(redirect) = redirect {
-                verify_redirect(runs, steps[redirect.placed], &from)?;
+                let ranges = verify_redirect(runs, steps[redirect.placed], &from)?;
+                let generation = crate::watch::mapping_generation(&ranges);
+                redirected.push((ranges, generation));
                 #[cfg(feature = "diagnostics")]
                 { trace.verified += 1; }
             }
@@ -1252,7 +1268,7 @@ impl Host {
                 to,
             });
         }
-        if mapping.is_some_and(|before| before != crate::watch::changes()) {
+        if redirected.iter().any(|(ranges, before)| crate::watch::mapping_generation(ranges) != *before) {
             return Err("title memory changed while checking redirected fills");
         }
         spent.next("steps on the card: the list");
