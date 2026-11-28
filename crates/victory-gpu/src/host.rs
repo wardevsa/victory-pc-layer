@@ -575,13 +575,23 @@ pub(crate) fn submissions() -> (u64, u64) {
     (STARTED.load(Ordering::Acquire), FINISHED.load(Ordering::Acquire))
 }
 
-fn insert_retired(queue: &mut std::collections::VecDeque<(u64, Retired)>, entry: (u64, Retired)) {
-    if queue.back().is_none_or(|(at, _)| *at <= entry.0) {
-        queue.push_back(entry);
-    } else {
-        let index = queue.partition_point(|(at, _)| *at <= entry.0);
-        queue.insert(index, entry);
+/// Puts `entry` at the end of its shard, its number raised to the last
+/// one's if that is later: kept until that submission has finished too
+/// (later than it had to be, never earlier), and the shard stays in order.
+///
+/// It was put in its place among the others: the number is taken from
+/// counters other threads move at the same moment, so it was often a little
+/// behind the last one, and each such insert moved the rest of a shard that
+/// holds some 20,000 descriptor slots' resources a frame. Driving the boat
+/// into the town on an RTX 2060 SUPER with a 6-core CPU (2026-11-28), the six
+/// list-translation threads spent 14-19% of their time each in that move
+/// (`retire_resource` < `HostHeap::keep`), the draws going from 3,600 to
+/// 7,000 a frame and the frame rate from 13.5 to 4.5-10.
+fn insert_retired(queue: &mut std::collections::VecDeque<(u64, Retired)>, mut entry: (u64, Retired)) {
+    if let Some((last, _)) = queue.back() {
+        entry.0 = entry.0.max(*last);
     }
+    queue.push_back(entry);
 }
 
 /// Keep each shard ordered by the original submission stamp. A worker can
@@ -765,9 +775,9 @@ mod retire_batch_tests {
     fn a_late_batch_does_not_hide_eligible_retirements() {
         let item = |stamp| (stamp, Retired::Any(Box::new(())));
         let mut queue = std::collections::VecDeque::new();
-        insert_retired(&mut queue, item(10));
-        insert_retired(&mut queue, item(14));
-        insert_retired(&mut queue, item(9));
+        queue.push_back(item(9));
+        queue.push_back(item(10));
+        queue.push_back(item(14));
 
         let mut pending = vec![item(13), item(8), item(12)];
         merge_retired_batch(&mut queue, &mut pending);
@@ -780,6 +790,21 @@ mod retire_batch_tests {
         pending.push(item(16));
         merge_retired_batch(&mut queue, &mut pending);
         assert_eq!(queue.back().unwrap().0, 16);
+    }
+
+    /// An entry numbered behind the last goes to the end with the last's
+    /// number: the shard stays in order, and nothing is let go earlier than
+    /// its own number says.
+    #[test]
+    fn a_late_number_goes_to_the_end_raised() {
+        let item = |stamp| (stamp, Retired::Any(Box::new(())));
+        let mut queue = std::collections::VecDeque::new();
+        for stamp in [10, 14, 9, 14, 3, 20] {
+            insert_retired(&mut queue, item(stamp));
+        }
+        let stamps = queue.iter().map(|(stamp, _)| *stamp).collect::<Vec<_>>();
+        assert_eq!(stamps, [10, 14, 14, 14, 14, 20]);
+        assert!(stamps.windows(2).all(|w| w[0] <= w[1]));
     }
 
     #[test]
