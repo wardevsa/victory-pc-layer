@@ -2103,6 +2103,48 @@ mod tests {
         own.list.close();
     }
 
+    /// What a frame's card steps cost the card as recorded (a copy into the
+    /// buffer between and one out of it per fill), against one copy of the
+    /// same bytes: `cargo test --release -p victory-gpu --lib
+    /// card_steps::tests::cost_of_small_copies -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement on the host GPU"]
+    fn cost_of_small_copies() {
+        let Some(host) = host() else {
+            return;
+        };
+        let a = host.uav_buffer(16 << 20).unwrap();
+        let b = host.uav_buffer(16 << 20).unwrap();
+        for fills in [1000u64, 7000] {
+            let len = 512u64;
+            let reads: Vec<_> = (0..fills).map(|i| (&a, i * 1024, (i * len) % (BETWEEN as u64 - len), len)).collect();
+            let writes: Vec<_> = (0..fills).map(|i| (&b, i * 1024 + 7 * 4, (i * len) % (BETWEEN as u64 - len), len)).collect();
+            let mut best = [f64::MAX; 2];
+            for _ in 0..5 {
+                let own = host.own_list().unwrap();
+                record(true, &own.list.list, &own.between, &reads, &writes);
+                own.list.close();
+                let started = std::time::Instant::now();
+                host.execute(&[&own.list]);
+                best[0] = best[0].min(started.elapsed().as_secs_f64() * 1e3);
+                POOL.lock().unwrap().push(own);
+                let one = host.new_list().unwrap();
+                // SAFETY: an open list; live buffers.
+                unsafe { one.list.CopyBufferRegion(&b, 0, &a, 0, 2 * fills * len) };
+                one.close();
+                let started = std::time::Instant::now();
+                host.execute(&[&one]);
+                best[1] = best[1].min(started.elapsed().as_secs_f64() * 1e3);
+            }
+            eprintln!(
+                "{fills} fills of {len} bytes as recorded ({} copies): {:.2} ms; one copy of the same bytes: {:.2} ms",
+                2 * fills,
+                best[0],
+                best[1]
+            );
+        }
+    }
+
     /// The whole way, in a process of its own with the relay on:
     /// `VICTORY_RELAY=2 VICTORY_CARD_STEPS=2 cargo test -p victory-gpu --lib
     /// card_steps -- --ignored --test-threads=1`. A flight's list writes
