@@ -14,6 +14,9 @@
 #         .\jugar.ps1 -Generar          (AMD frame generation on: twice the frames shown,
 #                                        more input lag, drops that show)
 #         .\jugar.ps1 -Dlss performance (or balanced: DLSS from a smaller frame)
+#         .\jugar.ps1 -Teclado          (mouse and keyboard: the mouse moves the camera,
+#                                        WASD walks, left/right buttons are the triggers;
+#                                        keys in bindings.ini)
 #         .\jugar.ps1 -SinDlss          (the title's own upscaler at half size, no frame generation)
 #         .\jugar.ps1 -Nativo           (drawn at full size, no upscaling: sharper, slower)
 #         .\jugar.ps1 -Guardia          (the texture write guard: about 2 fps more,
@@ -30,6 +33,7 @@ param(
     [switch]$Guardia,
     [switch]$SinDlss,
     [switch]$Generar,
+    [switch]$Teclado,
     # (Kept so older commands still run: frame generation is off unless -Generar.)
     [switch]$SinGenerar,
     [ValidateSet('quality', 'balanced', 'performance')][string]$Dlss = 'quality',
@@ -83,6 +87,8 @@ $scaled.VICTORY_PLACED_FILL_REDIRECT = '1'
 # shots, at more CPU: the cutscene's first 45 frame lines at a median of 12.4
 # fps against 14.2 with the guard (11.0 before the read-through above).
 if (-not $Guardia) { $scaled.VICTORY_TEXTURE_GUARD = '0' }
+# Mouse and keyboard (VIctory-NVIDIA 4715a428): the bindings beside this script.
+if ($Teclado) { $scaled.VICTORY_MNK_BINDINGS = Join-Path $PSScriptRoot 'bindings.ini' }
 foreach ($k in $Mas.Keys) { $scaled[$k] = $Mas[$k] }
 $Mas = $scaled
 $log = Join-Path $PSScriptRoot "run-series-s.log"
