@@ -10,8 +10,10 @@
 # before it from 8-12 to 15-20 at its start. With the frame at native size
 # the card took about 69 of a 90 ms frame (the diagnostics panel's GPU EST).
 #
-# Usage:  .\jugar.ps1                   (as above)
-#         .\jugar.ps1 -SinGenerar       (DLSS without frame generation)
+# Usage:  .\jugar.ps1                   (as above: 1080p, DLSS quality, no frame generation)
+#         .\jugar.ps1 -Generar          (AMD frame generation on: twice the frames shown,
+#                                        more input lag, drops that show)
+#         .\jugar.ps1 -Dlss performance (or balanced: DLSS from a smaller frame)
 #         .\jugar.ps1 -SinDlss          (the title's own upscaler at half size, no frame generation)
 #         .\jugar.ps1 -Nativo           (drawn at full size, no upscaling: sharper, slower)
 #         .\jugar.ps1 -Guardia          (the texture write guard: about 2 fps more,
@@ -27,7 +29,10 @@ param(
     [switch]$Nativo,
     [switch]$Guardia,
     [switch]$SinDlss,
+    [switch]$Generar,
+    # (Kept so older commands still run: frame generation is off unless -Generar.)
     [switch]$SinGenerar,
+    [ValidateSet('quality', 'balanced', 'performance')][string]$Dlss = 'quality',
     [string]$DlssDir = "$env:USERPROFILE\dlss",
     [string]$FidelityFx = "$env:USERPROFILE\fidelityfx-2.4.0",
     [bool]$Release = $true,
@@ -52,9 +57,14 @@ $build = if ($Release) { 'release' } else { 'diag' }
 # -FidelityFx), unless -SinDlss or -Nativo. On the test PC, 2026-11-27, the
 # boat: 15.3-16.6 fps rendered, 29.7-33.6 presented (the title's own
 # upscaler at half size: 15.8 rendered; with it frame generation made none).
-# -SinGenerar: DLSS alone.
+# 2026-11-28: frame generation off by default (-Generar turns it on): it looked
+# right only some of the time, with big drops between. DLSS quality by default:
+# drawn at 960x540 instead of 1280x720, a 4-minute drive in town kept the same
+# frame rate (12.6-14.7 fps median by draws a frame against 13.2-13.7) and the
+# card 94-97% busy: its time goes per draw, not per pixel, so the sharper
+# picture costs next to nothing.
 $dlssOn = -not $SinDlss -and -not $Nativo -and (Test-Path (Join-Path $DlssDir 'nvngx_dlss.dll'))
-$generate = $dlssOn -and -not $SinGenerar -and (Test-Path (Join-Path $FidelityFx 'amd_fidelityfx_framegeneration_dx12.dll'))
+$generate = $dlssOn -and $Generar -and (Test-Path (Join-Path $FidelityFx 'amd_fidelityfx_framegeneration_dx12.dll'))
 # Otherwise half size through the title's upscaler unless -Nativo; -Mas wins
 # over both.
 $scaled = @{}
@@ -86,13 +96,13 @@ $play = @{ Exe = $Game; Console = 'series-s'; Build = $build; Machine = '3060'; 
 if (-not $Pantalla) { $play.Windowed = $true }
 if ($dlssOn) {
     $env:VICTORY_DLSS_DIR = $DlssDir
-    $play.Dlss = 'performance'
+    $play.Dlss = $Dlss
 }
 if ($generate) {
     $env:VICTORY_FFX_FG_DIR = $FidelityFx
     $play.FrameGen = $true
 }
-Write-Host ("Upscaling: {0}; frame generation: {1}" -f $(if ($dlssOn) { 'DLSS performance' } elseif ($Nativo) { 'none' } else { "the title's, half size" }), $(if ($generate) { 'on' } else { 'off' }))
+Write-Host ("Upscaling: {0}; frame generation: {1}" -f $(if ($dlssOn) { "DLSS $Dlss" } elseif ($Nativo) { 'none' } else { "the title's, half size" }), $(if ($generate) { 'on' } else { 'off' }))
 # A writer of our own, not Tee-Object: Windows PowerShell 5.1's wraps long
 # lines at the window's width and writes UTF-16.
 $writer = [IO.StreamWriter]::new($log, $false, [Text.UTF8Encoding]::new($false))
