@@ -487,7 +487,7 @@ struct Card {
     /// `has_sent` have been updated so concurrent `card_merge_relay` and
     /// `land_card` readers observing `has_dirty == false` are guaranteed to
     /// observe `has_sent == true`.
-    has_dirty: AtomicBool,
+    has_dirty: Arc<AtomicBool>,
     /// With [`relay`]: the offsets that went from `dirty` to the card's
     /// side, each with the number of the send that took it
     /// ([`card_dirty`]), kept until a fetch sent after it has been merged.
@@ -727,8 +727,18 @@ fn remaining_card_room(buffers: u64, used: u64, refused: u64, windows: u64, wind
         .saturating_add(windows.saturating_sub(window_used))
 }
 
-/// The copies in the card's memory.
-static CARDED: Mutex<Vec<std::sync::Weak<Shadow>>> = Mutex::new(Vec::new());
+/// The copies in the card's memory, each with its `has_dirty`: what
+/// [`card_dirty`] looks at before it takes the copy (upgrading the weak
+/// reference, two atomic writes, for each of thousands of copies at every
+/// submission, 4% of the submitting thread in town, 2026-11-28).
+static CARDED: Mutex<Vec<(std::sync::Weak<Shadow>, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+/// Notes a copy in the card's memory in [`CARDED`].
+fn carded_push(shadow: &Arc<Shadow>) {
+    if let Some(card) = shadow.card.as_ref() {
+        CARDED.lock().unwrap_or_else(|e| e.into_inner()).push((Arc::downgrade(shadow), card.has_dirty.clone()));
+    }
+}
 
 /// Since the last frame line: bytes copied to card sides and the ranges
 /// they were; pieces compared on the card, pieces fetched and their
@@ -748,7 +758,7 @@ pub(crate) fn card_stats() -> [u64; 10] {
     for (i, stat) in CARD_STATS.iter().enumerate() {
         out[i] = stat.swap(0, Ordering::Relaxed);
     }
-    out[7] = CARDED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|w| w.strong_count() > 0).count() as u64;
+    out[7] = CARDED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|w| w.0.strong_count() > 0).count() as u64;
     out[8] = CARD_BYTES[0].load(Ordering::Relaxed)
         + WINDOW_CARD_BYTES.load(Ordering::Relaxed)
         + WINDOW_MAPPED_BYTES.load(Ordering::Relaxed);
@@ -1047,7 +1057,12 @@ pub(crate) fn card_dirty(sent_as: u64) -> Vec<(Arc<Shadow>, Vec<(usize, usize)>)
     let mut carded = CARDED.lock().unwrap_or_else(|e| e.into_inner());
     let fetched = RELAY_FETCHED.load(Ordering::Acquire);
     let relay_on = relay();
-    carded.retain(|weak| {
+    carded.retain(|(weak, dirty)| {
+        // Nothing to take: a load, not an upgrade (a copy let go is
+        // dropped from the list once nothing holds it).
+        if !dirty.load(Ordering::Acquire) {
+            return weak.strong_count() > 0;
+        }
         let Some(shadow) = weak.upgrade() else {
             return false;
         };
@@ -1176,7 +1191,7 @@ pub(crate) fn send_copied(dst: usize, len: usize) {
 
 /// The copies in the card's memory (diagnostics: `crate::host::upcheck`).
 pub(crate) fn carded_copies() -> Vec<Arc<Shadow>> {
-    CARDED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(std::sync::Weak::upgrade).collect()
+    CARDED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(|c| c.0.upgrade()).collect()
 }
 
 /// Ranges in order, those that overlap or touch as one.
@@ -5565,7 +5580,7 @@ impl Shadow {
                 staging: none(),
                 before: Mutex::default(),
                 dirty: Mutex::default(),
-                has_dirty: AtomicBool::new(false),
+                has_dirty: Arc::new(AtomicBool::new(false)),
                 sent: Mutex::default(),
                 has_sent: AtomicBool::new(false),
                 size: len.next_multiple_of(PIECE as u64),
@@ -5581,12 +5596,11 @@ impl Shadow {
         struct Tracked(std::sync::Weak<Shadow>);
         impl Drop for Tracked {
             fn drop(&mut self) {
-                CARDED.lock().unwrap().retain(|weak| !weak.ptr_eq(&self.0));
+                CARDED.lock().unwrap().retain(|c| !c.0.ptr_eq(&self.0));
             }
         }
-        let weak = Arc::downgrade(self);
-        CARDED.lock().unwrap().push(weak.clone());
-        Tracked(weak)
+        carded_push(self);
+        Tracked(Arc::downgrade(self))
     }
 
     /// What shaders wrote goes into title memory ([`put_changed`]).
@@ -5762,7 +5776,7 @@ mod land_tests {
             staging: buffer,
             before: Mutex::default(),
             dirty: Mutex::default(),
-            has_dirty: AtomicBool::new(false),
+            has_dirty: std::sync::Arc::new(AtomicBool::new(false)),
             sent: Mutex::default(),
             has_sent: AtomicBool::new(false),
             size: len as u64,
@@ -6190,7 +6204,7 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
                     staging: buffer,
                     before: Mutex::default(),
                     dirty: Mutex::default(),
-                    has_dirty: AtomicBool::new(false),
+                    has_dirty: Arc::new(AtomicBool::new(false)),
                     sent: Mutex::default(),
                     has_sent: AtomicBool::new(false),
                     size,
@@ -6218,7 +6232,7 @@ fn lookup(address: u64, len: u64, any: bool) -> Option<Arc<Shadow>> {
         shadow.card = card;
         let shadow = Arc::new(shadow);
         if shadow.card.is_some() {
-            CARDED.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&shadow));
+            carded_push(&shadow);
         }
         entry.shadow = Some(shadow);
     }
@@ -6422,13 +6436,13 @@ pub(crate) fn by_address(start: u64, len: u64) -> Option<Arc<Shadow>> {
         staging,
         before: Mutex::default(),
         dirty: Mutex::default(),
-        has_dirty: AtomicBool::new(false),
+        has_dirty: Arc::new(AtomicBool::new(false)),
         sent: Mutex::default(),
         has_sent: AtomicBool::new(false),
         size: len,
     });
     let shadow = Arc::new(shadow);
-    CARDED.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&shadow));
+    carded_push(&shadow);
     Some(shadow)
 }
 
@@ -6500,7 +6514,7 @@ fn build_loose_shadow(start: u64, len: u64, backing: LooseBacking) -> Arc<Shadow
                         staging: buffer,
                         before: Mutex::default(),
                         dirty: Mutex::default(),
-                        has_dirty: AtomicBool::new(false),
+                        has_dirty: Arc::new(AtomicBool::new(false)),
                         sent: Mutex::default(),
                         has_sent: AtomicBool::new(false),
                         size: len,
@@ -6617,7 +6631,7 @@ fn loose_with(
             }
             let shadow = build_loose_shadow(start, len, make(len)?);
             if shadow.card.is_some() {
-                CARDED.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&shadow));
+                carded_push(&shadow);
             }
             note(&shadow);
             map.insert((start, len), shadow.clone());
@@ -6659,7 +6673,7 @@ fn loose_with(
             continue;
         }
         if candidate.card.is_some() {
-            CARDED.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&candidate));
+            carded_push(&candidate);
         }
         note(&candidate);
         map.insert(key, candidate.clone());
