@@ -1830,6 +1830,50 @@ pub(crate) fn room(memory: Option<[u64; 4]>) -> bool {
     }
 }
 
+/// [`room`] for the pass just before a draw of the title's decoration bake:
+/// up to 97 hundredths of the budget, without the room [`room`] keeps for
+/// render targets and card copies not made yet.
+///
+/// The title bakes its characters' skin and decorations once, while the
+/// world loads, from textures it picks by index; one not on the card then is
+/// baked wrong for the run. On an 8 GB card (RTX 2060 SUPER, 2026-11-28) the
+/// texture queue said "the card has no room for more" in the middle of the
+/// bakes (the 3 GB kept for the world's render targets, not made yet, counted
+/// as used), and trousers, forearms and beards drew in squares of coloured
+/// noise for the run. The same reading as VI-BR-PORT's VICTORY_BAKE_ADMIT
+/// (a bake gets the textures it samples past the room line).
+/// `VICTORY_BAKE_ROOM_PERCENT` sets another share (0: [`room`] alone).
+#[cfg(windows)]
+pub(crate) fn room_for_bake(memory: Option<[u64; 4]>) -> bool {
+    if room(memory) {
+        return true;
+    }
+    static PERCENT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let percent = *PERCENT.get_or_init(|| {
+        std::env::var("VICTORY_BAKE_ROOM_PERCENT").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(97).min(99)
+    });
+    match memory {
+        Some([budget, used, ..]) if percent > 0 => {
+            let fits = used.saturating_sub(crate::pool::texture_room().saturating_add(crate::tiles::free_bytes()))
+                < budget / 100 * percent;
+            if fits {
+                static SAID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let n = SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                if n.is_power_of_two() {
+                    tracing::info!(
+                        n,
+                        used_mb = used >> 20,
+                        budget_mb = budget >> 20,
+                        "textures made for a decoration bake past the texture queue's room line"
+                    );
+                }
+            }
+            fits
+        }
+        _ => false,
+    }
+}
+
 /// The bytes of the card's memory the texture queue leaves free for
 /// render targets and other host copies the host itself writes that are
 /// not made yet: `VICTORY_CARD_ROOM_FOR_TARGETS_MB` (3,072; 0: none, as
