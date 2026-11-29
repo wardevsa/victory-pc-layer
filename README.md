@@ -119,6 +119,7 @@ Each was measured on the same route and left out because it did not help, or cos
 | Descriptor records marked by the title's patched stores (`VICTORY_PORT_DESCRIPTORS`) | Heap sync 18.8 → 11.2 ms, same fps, misses records written by `memcpy` |
 | `VICTORY_CARD_WINDOWS_MB=1024`, `VICTORY_CARD_STEPS=1`, `VICTORY_SYNC_FINE` | No gain |
 | Other forks on this PC: VI-BR-PORT (Nov 28), VIctory-NVIDIA on the foxhound base | 11-12 fps on the same route; crashed while loading the world three times |
+| The Series X profile at a native 1080p (`--console series-x`, render scale 1.0) | 8-10 fps in town against 12-13, broken faces and blown-out light: this base does not hold it (VIctory-NVIDIA's foxhound base does, at about 12 fps with DLSS on the same PC, with broken cutscenes) |
 
 ## Known problems
 
