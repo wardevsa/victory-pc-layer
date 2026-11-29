@@ -113,6 +113,27 @@ struct Last {
     /// first checks, and after the hash found a change the guard had not
     /// seen ([`hot_textures`]). 0: not checked under the guard yet.
     hot_until: u64,
+    /// When the texture's memory was last hashed whole: the frame, and the
+    /// count of our steps that wrote title memory then ([`once_a_frame`]).
+    hashed: (u64, u64),
+}
+
+/// Steps of ours that wrote title memory since the start
+/// (`crate::host::Batch::title_written`): a texture hashed before one of
+/// them is hashed again in the same frame.
+pub(crate) static TITLE_STEPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether a texture whose writes nothing tells of (the guard off, or a
+/// view it cannot see) is hashed at most once a frame
+/// (`VICTORY_TEXTURE_ONCE_A_FRAME=1`; off: at every check). A frame has
+/// some 37 submissions and a texture was looked at again in each that used
+/// it: 278 MB hashed a frame in town on the RTX 2060 SUPER, 41 ms of the
+/// threads' time. The title's writes between two submissions of a frame
+/// reach the card a frame later; ours (a step that writes title memory) at
+/// once.
+fn once_a_frame() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_TEXTURE_ONCE_A_FRAME").is_some_and(|v| v == "1"))
 }
 
 impl Last {
@@ -1447,6 +1468,15 @@ impl Staging {
                 return 0;
             }
             blind = unwritten;
+        }
+        // Hashed already this frame, and nothing of ours wrote title memory
+        // since ([`once_a_frame`]).
+        if !exact && once_a_frame() {
+            let now = (crate::frame::current(), TITLE_STEPS.load(std::sync::atomic::Ordering::Relaxed));
+            if last.hashed == now && last.hash.is_some() {
+                return 0;
+            }
+            last.hashed = now;
         }
         // A change the guard did not see: hashed at every check for a while.
         let found_blind = |last: &mut Last| {

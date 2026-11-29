@@ -10143,6 +10143,7 @@ impl Batch {
     /// Before a step that writes title memory: pending refreshes are done
     /// first, and textures are checked again after it.
     fn title_written(&mut self, write: TitleWrite) {
+        crate::texture::TITLE_STEPS.fetch_add(1, Ordering::Relaxed);
         self.flush(Some(write));
         self.ahead.clear();
         self.textures.clear();

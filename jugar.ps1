@@ -88,6 +88,11 @@ $scaled.VICTORY_PLACED_FILL_REDIRECT = '1'
 # shots, at more CPU: the cutscene's first 45 frame lines at a median of 12.4
 # fps against 14.2 with the guard (11.0 before the read-through above).
 if (-not $Guardia) { $scaled.VICTORY_TEXTURE_GUARD = '0' }
+# Each texture hashed at most once a frame, not once per submission that uses
+# it (some 37 a frame): 2026-11-28 in town, texture refreshes 44-50 ms of the
+# threads' time a frame down to 25-33, heavy scenes 0.5-1.5 fps more, and the
+# office scene's faces no worse than without (screenshots of both runs).
+$scaled.VICTORY_TEXTURE_ONCE_A_FRAME = '1'
 # Without the title's ray tracing nothing reads what its 41 skinning passes for
 # the ray structures and the probes' gather copies make, and they ran every
 # frame all the same (scripts\rt_work_off_hashes.txt, from Dathinel/victory-4gb
