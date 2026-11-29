@@ -1,249 +1,149 @@
-# Vice-Tay
+# victory-pc-layer
 
-> [!IMPORTANT]
-> **Development Paused Until Monday, November 30 (AI Usage Limit Reached)**
->
-> Active development on Vice-Tay is taking a brief pit stop until **Monday, November 30**: the AI copilot behind our workflow has reached its usage limit for the current cycle, and we are waiting for the quota to recharge before jumping back into the codebase.
->
-> **Nothing is expected or required.** Development will resume as soon as the limit is available again. If you would like to **optionally** help accelerate development and get us back to work earlier, voluntary donations go directly toward extra AI credits so we can return ahead of schedule; otherwise, the project will stay paused until Monday.
->
-> **Ethereum (USDC):** `0x813E922837A7508d9A6838F171C63463f31A4717`
+**Xbox Series compatibility on Windows, tuned on a mid-range PC: RTX 2060 SUPER 8 GB, Ryzen 5 5600GT, 32 GB.**
 
-**Xbox Series compatibility on Windows, tuned on a GeForce RTX 4090.**
+This is a fork of [Vice-Tay](https://github.com/TaynanGT/Vice-Tay), which builds on
+[VIctory](https://github.com/Marvisak/VIctory): it runs an Xbox Series title from your own files.
+The title's x86-64 code runs on the host CPU, the layer provides the console APIs it calls and
+translates its graphics work to Direct3D 12. This fork keeps Vice-Tay's engine and adds measured
+changes for an 8 GB NVIDIA card of the RTX 20 generation, plus fixes ported from other forks.
 
-Vice-Tay builds on [VIctory](https://github.com/Marvisak/VIctory) to run an Xbox Series title from your own files. The title's x86-64 code runs on the host CPU. The compatibility layer provides the console APIs it calls and translates its graphics work to Direct3D 12.
+> **En español:** fork de Vice-Tay ajustado y medido en una PC de gama media (RTX 2060 SUPER,
+> Ryzen 5 5600GT, 32 GB). Se juega con `jugar.ps1`. Abajo están las mediciones, qué cambia
+> respecto de Vice-Tay, qué se probó y no sirvió, y los problemas conocidos.
 
-[Quick start](#getting-started) · [Measurements](#measurements) · [Measurements on GitHub Pages](https://taynangt.github.io/Vice-Tay/)
+[Playing](#playing) · [Measurements](#measurements) · [What this fork changes](#what-this-fork-changes) · [Tried and dropped](#tried-and-dropped) · [Known problems](#known-problems) · [Credits](#credits)
 
 ## Measurements
 
-The goal is **30 rendered FPS in the open world with correct visuals**.
+Same route every time: a save in the first boat mission, three minutes driving the boat from
+open water into the town, the log's frame lines binned by draw calls per frame (more draws, a
+heavier scene). Series S profile, 1080p output, release build, no frame generation.
 
-### Series S boat test at 4K
+![Rendered FPS by scene load on the boat route](docs/img/fps-boat-route.svg)
 
-On November 27, 2026, I repeated the same boat route with two local builds. Both used DLSS Quality (2560 × 1440 → 3840 × 2160) and AMD 2× frame generation. Each result averages about 39 seconds of telemetry.
+| Where | Rendered FPS |
+| --- | ---: |
+| Open water, interiors (1,000-3,000 draws) | 15-18 |
+| Coast and town edge (3,000-5,000 draws) | 13-14 |
+| Town (5,000-7,000 draws) | 11-13 |
+| With frame generation (`-Generar`) | about twice that on screen, with more input lag |
 
-| Build | Rendered FPS | Generated FPS | Presented FPS |
-| --- | ---: | ---: | ---: |
-| 4K reference · `e9a30f4f` | 16.12 | 16.12 | 32.25 |
-| 4K experimental · `424fb3f6` | **26.72** | 26.72 | **53.44** |
+**Where a frame goes in town** (about 75 ms): the card is 80-95% busy with the title's own
+passes, and the thread that prepares and submits the title's work is busy most of the frame.
+Lowering the render resolution (960 × 540 against 1280 × 720) did not change the frame rate:
+the cost is per draw and per pass, not per pixel.
 
-The experimental build reached a median of 27.80 rendered FPS across the sampled intervals. The Series S 4K option is under review in [PR #329](https://github.com/TaynanGT/Vice-Tay/pull/329).
+**Test PC** · RTX 2060 SUPER 8 GB (no Resizable BAR), Ryzen 5 5600GT (6 cores, 12 threads),
+32 GB DDR4-3200, PCIe 3.0, Windows 11.
 
-[4K settings, frame counts and percentiles](docs/measurements.md#series-s-4k-boat-test)
+## Playing
 
-### Earlier Series S measurements
-
-| Session | Result |
-| --- | --- |
-| **1080p GPU read-through test** | An on/off test with the boat stationary went from **22.60 to 26.38 rendered FPS** and **45.13 to 52.78 presented FPS**. |
-| **6-minute frame generation test** · `88e80129` | Medians of **22.4 rendered FPS** and **44.9 presented FPS** in a separate 1080p test with 2× frame generation. |
-| **30-minute playtest** · `bc090416` | Median of **21.1 rendered FPS** and a 17.0 FPS 1% low across the prologue, the boat section and traversal on foot. |
-
-[1080p comparison](docs/measurements.md#series-s-1080p-gpu-read-through) · [Frame generation test](docs/measurements.md#series-s-frame-generation) · [30-minute playtest](docs/measurements.md#series-s-baseline)
-
-**Test PC** · RTX 4090 (24 GB), Ryzen 9 9950X3D, 48 GiB DDR5, Windows 11 Pro x64
-
-<details>
-<summary>Full test configuration</summary>
-
-| Component | Configuration |
-| --- | --- |
-| CPU and motherboard | AMD Ryzen 9 9950X3D (16 cores, 32 threads), MSI MAG X870 TOMAHAWK WIFI (MS-7E51), BIOS 1.A93 |
-| Graphics | NVIDIA GeForce RTX 4090 (24 GB GDDR6X, driver 621.40), integrated AMD Radeon Graphics |
-| Memory | 2 × 24 GiB DDR5 at 8,000 MT/s, 43.4 GiB visible to Windows, 128 GiB page file |
-| Storage | Samsung 990 PRO 4 TB and 2 TB, Samsung 970 PRO 1 TB |
-| Display | Samsung Odyssey OLED G8 (G81SF), 3840 × 2160 at 240 Hz |
-| OS | Windows 11 Pro 26H2 x64, build 26300.10075 |
-
-</details>
-
-In the 30-minute playtest, checkpoint retries worked after the boat ran aground. The HUD, minimap, mission prompts and pause menu were usable along the route.
-
-## Getting started
-
-**Requirements.** Windows 10 or 11 x64, an AVX2-capable CPU, a Direct3D 12 GPU with Shader Model 6.6 and mesh shader support, Rust, and MSVC build tools with a Windows SDK. Rust uses the version pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
+**Requirements.** Windows 10 or 11 x64, an AVX2 CPU, a Direct3D 12 GPU with Shader Model 6.6 and
+mesh shaders, Rust (the version in [`rust-toolchain.toml`](rust-toolchain.toml)) and the MSVC
+build tools with a Windows SDK.
 
 > [!IMPORTANT]
-> Bring your own copy of the title. Keep the executable, game data and derived cache outside this checkout. See the [asset policy](docs/asset-policy.md).
-> The runtime reports unverified game and package licences as inactive. A title that requires a verified licence may stop at startup.
+> Bring your own copy of the title. Keep the executable, game data and caches outside this
+> checkout. See the [asset policy](docs/asset-policy.md).
 
-1. Clone the repository and copy the configuration template.
+```powershell
+git clone -b vicetay https://github.com/wardevsa/victory-pc-layer.git
+Set-Location victory-pc-layer
+cargo build --locked --release -p victory
+$env:VICTORY_GAME_DIR = 'D:\path\to\your\title\folder'
+powershell -ExecutionPolicy Bypass -File .\jugar.ps1
+```
 
-   ```powershell
-   git clone https://github.com/TaynanGT/Vice-Tay.git
-   Set-Location Vice-Tay
-   Copy-Item .\victory.example.toml .\victory.toml
-   ```
+`jugar.ps1` starts the Series S profile in a window with the settings measured above
+(`scripts\play.ps1 -Machine 3060`, pipelines of earlier runs made before the title starts) and
+writes `run-series-s.log` beside it. The first start translates shaders and makes pipelines:
+expect black screens and stutter for a few minutes.
 
-2. Set `game_dir` in `victory.toml` to the directory containing your title files. Build the diagnostics executable and launch the Series S profile with the path to your executable.
-
-   ```powershell
-   cargo build --locked --profile diag -p victory --features diagnostics
-   .\scripts\play.ps1 -Exe 'D:\victory-data\game\game.exe' -Console series-s
-   ```
-
-Use [`Play-VIctory.cmd`](Play-VIctory.cmd) to pass the same options from Command Prompt. Double-click it to enter the executable's path at a prompt. The launcher defaults to full screen, the Series X profile and an automatic GPU preset. **F11** or **Alt+Enter** toggles full screen during play.
-
-For titles that use BCPack, set `VICTORY_BCPACK_TABLES` to the path of a local copy of the [format tables](docs/asset-policy.md#bcpack) you are authorised to use.
-
-If the title reaches the menu but stops at world load, verify your title files before changing graphics settings. Compare the full file hashes against a trusted manifest for the exact release you own, using the algorithm listed in that manifest. An archive with missing or zero-filled data can still have the expected size. Re-copy any mismatched files from your verified source and check the hashes again before launching.
-
-| Option | Use it to |
+| Option | Does |
 | --- | --- |
-| `-Console series-s` | Select the lighter console profile used in the sessions above. |
-| `-Machine 4090` / `-Machine 4070` / `-Machine 7900xtx` | Select a GPU preset explicitly. See the [RTX 4070 test notes](docs/rtx4070-performance.md). |
-| `-Machine 4070tisuper` | The RTX 4070 Ti SUPER (16 GB) preset, asked for explicitly. With Resizable BAR on, it moves up to 4 GB of shader-read windows from RAM into the card's memory. Also [measured on an RTX 5080 with eight cores](docs/rtx5080-16gb.md), where it ran one scene at 27 fps against 16 with the RTX 4090 settings. |
-| `-Machine laptop` | Try the [16 GB NVIDIA laptop preset](docs/laptop-16gb.md), measured on one RTX 3050 laptop. |
-| `-Machine 3060` | Try the [six-core, 16 GB NVIDIA desktop preset](docs/rtx3060-16gb.md), measured on one RTX 3060 12 GB / i5-12400F PC. |
-| `-Safe` | Launch with the conservative settings when investigating a graphics or stability issue. |
-| `-Windowed` / `-NoPanel` | Start in a window or hide the diagnostics overlay at launch. |
-| `-RayTracing` | Enable the structures needed for the title's ray-traced indirect lighting. |
-| `-Fsr4K quality` / `-Dlss4K quality` | Upscale to 3840 × 2160 with PC FSR or DLSS on Series X. |
-| `-FrameIntervalMs 16.67` | Set the frame interval in milliseconds. Use `0` to remove the limit or omit the option to keep the title's setting. |
-| `-WarmPipelines` | Warm pipelines used in previous runs before starting the title. |
-| `-Build release` | Use the executable built with `cargo build --locked --release -p victory`. The overlay requires a diagnostics build. |
+| *(none)* | 1080p output, NVIDIA DLSS Quality when `nvngx_dlss.dll` is in `%USERPROFILE%\dlss` (from [NVIDIA's DLSS SDK](https://github.com/NVIDIA/DLSS)), else the title's own upscaler at half size; no frame generation |
+| `-Generar` | AMD FSR 3 frame generation (2×), with the FidelityFX SDK 2.4.0 DLLs in `%USERPROFILE%\fidelityfx-2.4.0`: twice the frames shown, more input lag |
+| `-Dlss performance` | DLSS from a smaller frame (`quality`, `balanced`, `performance`) |
+| `-SinDlss` / `-Nativo` | The title's upscaler at half size / no upscaling |
+| `-Teclado` | Mouse and keyboard: the mouse turns the camera, WASD walks, the buttons are the triggers; keys in [`bindings.ini`](bindings.ini) |
+| `-ConRayos` | Run the passes that only prepare for ray tracing again (see below) |
+| `-Guardia` | The texture write guard instead of hashing (faster, but some skins turn to coloured noise) |
+| `-Pantalla` | Full screen |
+| `-Release:$false` | The diagnostics build (`target\diag`, F3 panel, timing runs) |
+| `-Mas @{VICTORY_...='...'}` | Any other setting |
 
-<details>
-<summary>PC upscaling and Series S frame generation</summary>
+Vice-Tay's own launcher and options (`scripts\play.ps1`, `Play-VIctory.cmd`, Linux and Proton
+notes) are unchanged; see the [Vice-Tay README](https://github.com/TaynanGT/Vice-Tay#readme).
 
-The Series X 4K profiles support `quality`, `balanced` and `performance` on
-build 1.0.2.1. They render at 2560 × 1440, 2258 × 1270 and 1920 × 1080
-respectively. For Series S, use `-Dlss` or `-Fsr` with the same three
-presets to keep the console profile's output size. These presets set the
-render scale, including when used with `-Machine laptop`.
+## What this fork changes
 
-For FSR, point `VICTORY_FIDELITYFX_DIR` or `[paths].fidelityfx_dir` at the
-folder containing `amd_fidelityfx_upscaler_dx12.dll`. The 4K mode prefers
-FSR 4.1.2 and uses 3.1.6 when that is what the adapter supports. In Series S,
-pass `-More @{VICTORY_FSR4_SERIES_S='1'}` to prefer FSR 4.1.2 on a supported
-adapter. Series S uses FSR 3.1.6 by default. Both profiles can use FSR when
-DLSS fails.
-For DLSS on an RTX card, get `nvngx_dlss.dll` from the NVIDIA DLSS SDK.
-Set `VICTORY_DLSS_DIR` or `[paths].dlss_dir` to its folder, or put the DLL
-beside `victory.exe`. Some drivers ship without this library. Vice-Tay
-checks for it before initializing NGX and uses the configured FSR
-fallback when it is missing. `VICTORY_DLSS_NO_UPDATE=1` uses the installed
-selection without an NGX update. [AMD FSR SDK](https://gpuopen.com/amd-fsr-sdk/) ·
-[NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS)
+Measured on the route above, each against the run before it:
 
-For 2× Series S frame generation, pass `-FrameGen`. Point
-`VICTORY_FFX_FG_DIR` or `[paths].ffx_fg_dir` at the SDK 2.4.0
-`Kits/FidelityFX/signedbin` folder with `amd_fidelityfx_loader_dx12.dll`
-and `amd_fidelityfx_framegeneration_dx12.dll`. If neither is set, the FSR
-upscaler folder is used. This uses AMD's analytical
-3.1.6 frame generation provider. The launch below uses DLSS on an RTX card.
+- **Ray-tracing preparation left out.** Without the title's ray tracing nothing reads the 41
+  skinning passes for its ray structures and the probes' gather copies, but they ran every frame.
+  Left out by default (the list in [`scripts/rt_work_off_hashes.txt`](scripts/rt_work_off_hashes.txt)
+  is Dathinel's): the card went from about 95% to 66% busy with the same picture.
+- **Textures hashed once a frame** (`VICTORY_TEXTURE_ONCE_A_FRAME=1`). A texture was hashed again in
+  every submission that used it, some 37 a frame: 44-50 ms of the threads' time a frame in town,
+  now 25-33, heavy scenes 0.5-1.5 fps faster.
+- **Retired objects queued in O(1)** (`insert_retired`): a late submission number no longer moves
+  the whole queue. Heavy town frames went from 9.5 to 11.7 fps (median).
+- **Redirected fills check only their own memory regions**, with a lock per 16 MB region and a
+  change counter per region in place of one global counter: the waits in town went from 13-25 ms a
+  frame to none.
+- **Decoration bakes get room.** While the title bakes skins and decorations, the textures they
+  sample may fill the card to 97%: most of the coloured-noise limbs are gone.
+- **Opus audio decoded on a thread of its own**: from 10% to 1% of the title's busiest thread.
+- **Cheaper `card_dirty`**: the copies in the card's memory are checked by a flag before their
+  weak reference is taken (3.9% to 1.7% of the submitting thread).
+- **Defaults**: 1080p with DLSS Quality and no frame generation (it looked right only part of the
+  time, with big drops between), console texture formats 189-191.
+- **Ported from other forks**: mouse and keyboard, a texture alias pinned while it is copied (a
+  use-after-free that could copy the wrong texture), a division fix in the shader translator,
+  split submissions giving their descriptor slots back, and more (each commit names its source).
+- **Diagnostics**: `VICTORY_GPU_TIMING` times every command on its own; a test measures what
+  small copies cost the card.
 
-```powershell
-$env:VICTORY_FFX_FG_DIR = '<SDK signedbin>'
-.\scripts\play.ps1 -Exe 'D:\victory-data\game\game.exe' -Console series-s -Dlss quality -FrameGen
-```
+## Tried and dropped
 
-With neither PC upscaler selected, frame generation uses depth and motion
-vectors from the title's native FidelityFX loader. `RENDER FPS` in the
-diagnostics panel counts rendered frames, and `FG OUTPUT FPS` counts
-swap-chain presentations. The PC FSR bridge follows
-[DexNom's implementation](https://github.com/DexNom/VIctory/commit/ab34a8b21477c94da2a6cf07249138e8bc84602e)
-through beloooo's port. The frame generation bridge follows
-[PastiiJay's DirectX 12 integration](https://github.com/PastiiJay/klbf-lab/commit/793c56c36fda760b027122418b922fc359abf580).
+Each was measured on the same route and left out because it did not help, or cost picture:
 
-</details>
-
-<details>
-<summary>Shader cache and pipeline warm-up</summary>
-
-The launcher pretranslates shaders when it has no completed scan for the current shader cache key and source paths. On Windows it uses `game_dir` when configured and falls back to the executable's directory. The driver may still build pipelines during the first run.
-
-Run these steps separately from the repository root to warm the shader cache and compile pipelines seen in previous runs. Both steps can resume from cached work.
-
-```powershell
-.\target\diag\victory.exe shaders
-.\target\diag\victory.exe warm --used
-```
-
-Pass an archive path to `shaders` to scan just that archive. At launch, `--if-needed` checks file metadata throughout each input directory before reusing a completed scan. On Windows volumes that do not report file change times, it scans the input again. `-SkipShaders` skips pretranslation at launch.
-`-WarmPipelines` runs the same `warm --used` command after pretranslation.
-When comparing warm-up times, `warm --used --batch-size 80` tests longer batches and
-`warm --used --normal-priority` tests normal worker priority. Change one option
-at a time. The defaults are 40 pipelines per worker process and idle priority.
-
-The opening's head blend-shape map starts compiling when its pipeline is created. Its dispatch can wait up to two seconds for the result. After a timeout, later dispatches use the pipeline as soon as it is ready. Set `VICTORY_HEAD_MAP_WAIT=0` for the ordinary pipeline schedule and wait budget.
-
-</details>
-
-<details>
-<summary>Direct3D 12 Agility SDK on Windows 10</summary>
-
-For a Windows runtime that rejects root signature flags `c00` or `c01`, use the application-local [Microsoft.Direct3D.D3D12 1.620.2 package](https://www.nuget.org/packages/Microsoft.Direct3D.D3D12/1.620.2).
-
-1. Open the `.nupkg` as a ZIP and copy `build/native/bin/x64/D3D12Core.dll` to `target\diag\D3D12\`. The optional debug layer uses `D3D12SDKLayers.dll` from the same package.
-2. Build with the Agility SDK exports enabled.
-
-   ```powershell
-   $env:VICTORY_AGILITY_SDK = '1'
-   try { cargo build --locked --profile diag -p victory --features diagnostics }
-   finally { Remove-Item Env:VICTORY_AGILITY_SDK }
-   ```
-
-3. Launch with `scripts\play.ps1`. Keep the `D3D12` folder beside the executable. For a release build, use `target\release\D3D12\` and build with `--release`.
-
-</details>
-
-<details>
-<summary>Linux and Proton: a faster wineserver</summary>
-
-Under Proton the title keeps 90,000 to 136,000 mapped views alive and maps or unmaps about a thousand a second. Stock `wineserver` keeps a process's views in a list and searches it from the front on every request, so everything that waits on the server slows down. [`linux/wineserver`](linux/wineserver) builds GE-Proton11-14's `wineserver` with a red-black tree of views and puts it in a copy of the GE-Proton folder, `GE-Proton11-14-viewtree`.
-
-```sh
-bash linux/wineserver/build.sh
-```
-
-Restart Steam and pick `GE-Proton11-14-viewtree`. GE-Proton's `master` already carries an equivalent change ([`em-fixups/0078-server-store-process-views-in-an-rb-tree.patch`](https://github.com/GloriousEggroll/proton-ge-custom/blob/master/patches/wine-hotfixes/em-fixups/0078-server-store-process-views-in-an-rb-tree.patch)); once a GE-Proton release includes it, this build is no longer needed. On one RTX 5080 (Series S profile, the same build and settings), the opening area ran at 2.7 to 4 fps with 190 to 294 ms of copies a frame on stock GE-Proton11-14, and at about 20 fps with 22 to 25 ms on the patched server.
-
-[`linux/play.sh`](linux/play.sh) starts a build cross-compiled with `cargo xwin build --target x86_64-pc-windows-msvc` on GE-Proton11-14's Wine, outside Steam, with the launcher's NVIDIA settings and no network. It uses `GE-Proton11-14-viewtree` when built. The Wine prefix needs Microsoft's `d3dcompiler_47.dll`, because Wine's own compiler rejects the HLSL Vice-Tay compiles at runtime; the script's header shows the `winetricks` line.
-
-```sh
-GAME=/path/to/title linux/play.sh series-s
-```
-
-DLSS also runs under Proton. Set `PROTON_ENABLE_NVAPI=1` and point `VICTORY_DLSS_DIR` at a folder that holds `nvngx_dlss.dll` (from [NVIDIA's DLSS SDK](https://github.com/NVIDIA/DLSS), `lib/Windows_x86_64/rel`). For example, add `PROTON_ENABLE_NVAPI=1 VICTORY_DLSS=quality VICTORY_DLSS_DIR="Z:/path/to/dlss"` to the launch options. On one RTX 5080 (Series S profile, GE-Proton11-14-viewtree, NVIDIA 620.73.04, DLSS 310.9.16), the log showed `NVIDIA DLSS serves the title's upscaler` and `DLSS: 1000 frames evaluated` at 1280 × 720 to 1920 × 1080; on that setup NGX found the driver's files through the environment at `/run/host/usr/lib/nvidia/wine` and turned its updater off under Wine. In two short runs on that machine in the opening area, the in-world median was 19.8 fps (7,233 draws a frame) with the title's own upscaler and 22.8 fps (7,019 draws a frame) with DLSS Quality, and the copies 27.5 and 18.5 ms a frame: DLSS replaces the title's own upscaler passes, along with the copies of their results.
-
-</details>
+| Tried | Result |
+| --- | --- |
+| Render at 960 × 540 instead of 1280 × 720 | Same frame rate: the card's time is per draw, not per pixel |
+| No barriers at all (timing only) | Same frame rate |
+| Leaving out the three heaviest passes | +1-1.5 fps, blocky clouds |
+| Texture write guard (`VICTORY_TEXTURE_GUARD=1`, or only for textures without a second view) | Coloured noise on faces and hands, no fps |
+| Shader writes into write-combined memory kept on the card (`VICTORY_WC_NO_BACK`) | +0.3-1.6 fps, patches and green tints on faces |
+| Descriptor records marked by the title's patched stores (`VICTORY_PORT_DESCRIPTORS`) | Heap sync 18.8 → 11.2 ms, same fps, misses records written by `memcpy` |
+| `VICTORY_CARD_WINDOWS_MB=1024`, `VICTORY_CARD_STEPS=1`, `VICTORY_SYNC_FINE` | No gain |
+| Other forks on this PC: VI-BR-PORT (Nov 28), VIctory-NVIDIA on the foxhound base | 11-12 fps on the same route; crashed while loading the world three times |
 
 ## Known problems
 
-- **RDNA2 world-load resets on Windows 11.** The AMD launcher profile defaults to relay mode 0 on the RX 6700 XT with drivers 32.0.21045.26001 or 32.0.32029.2010 on LTSC, and on the RX 6900 XT with driver 32.0.21045.29003 on all Windows 11 editions. The launcher accepts an explicit relay mode through its settings override. See the test reports in [#138](https://github.com/TaynanGT/Vice-Tay/issues/138).
-- **Frame time.** The 30-minute run recorded a median frame time of 47.3 ms, with 33.7 ms for CPU-side submission preparation and 12.6 ms for GPU read-back. [Frame breakdown](docs/measurements.md#series-s-baseline)
-- **Memory pressure.** The five-minute overlay session peaked at 27.1 GB of private game memory. Low free RAM can lead to paging and long stalls. [Memory findings](docs/findings-rtx4090.md)
-- **Rendering.** Colour banding, flat-colour surfaces, blocky clouds and reflections, and missing or incorrect shading remain visible in some scenes. Ray-traced indirect lighting requires `-RayTracing`.
-- **GPU timing.** Series S game logs report GPU time near zero. The diagnostics overlay reads GPU load from Windows when those counters are available. [Overlay details](docs/this-fork.md#playing)
-
-For banding that varies between launches, add `-More @{VICTORY_RTV_FORMAT_LOG='1'}` to the diagnostics launch. Compare the `RTV format check` totals and `RTV format mismatch` examples at the same checkpoint in both runs.
-
-[Report a performance or rendering issue](https://github.com/TaynanGT/Vice-Tay/issues/new?template=performance-or-graphics.yml)
-
-## Development and testing
-
-- **Loader and runtime.** `victory-loader` maps the title executable. `victory-hle` supplies the console services it expects. [Architecture](docs/architecture.md)
-- **Graphics.** `victory-gpu` maps console command lists and resource views to host D3D12. `victory-shader` recompiles shaders, including Xbox wave64 programs on NVIDIA hardware. Vice-Tay reclaims temporary resource views when the GPU finishes using them, reducing dropped draws when the descriptor heap fills. [Changes in Vice-Tay](docs/this-fork.md)
-- **Verification.** CI runs Clippy, the workspace tests in default and diagnostics configurations, and the asset policy check. Performance changes are compared on the same route, build base and session length. [Test procedure and run logs](docs/tests.md) · [CI workflow](.github/workflows/ci.yml)
-
-See the [upstream usage notes](docs/README-fxceless.md) for additional commands and [frame replay](docs/replay.md) for capturing and replaying a frame locally.
+- **Coloured noise or rainbow patches** on some skins and clothes, mostly in the first cutscenes
+  and at the pool. It shows with every setting tried so far.
+- **Black scenes for a while** at the first start and in new places, while pipelines are made.
+- **Frames**: 11-14 fps in town. The goal, 20 fps without lowering the picture, is not reached.
 
 ## Credits
 
-Vice-Tay grew out of codec-d's `cool_fox`, which brought NVIDIA work to avatarmanz's VIctory tree. Imported work retains its original authorship and commit references. The [full credits](docs/credits.md) list the contributors in the project's history.
+Built on the work of everyone in Vice-Tay's [credits](docs/credits.md), and in particular:
 
-- [Marvisak/VIctory](https://github.com/Marvisak/VIctory) and its contributors built the loader, console runtime, Direct3D 12 backend and shader recompiler.
-- [fxceless/victory-fork](https://github.com/fxceless/victory-fork) and its contributors provided the fork history Vice-Tay builds on.
-- [avatarmanz/VIctory-7900XTX](https://github.com/avatarmanz/VIctory-7900XTX) contributed parallel command recording and translation, accelerated submissions, texture uploads on a copy queue and frame replay.
-- **codec-d/cool_fox** contributed two-plane composition, fallback heaps, descriptor table plans, residency and fence handling, NVIDIA wave32 lowering, movie uploads and XMA audio fixes.
-- [DexNom/VIctory](https://github.com/DexNom/VIctory) contributed ray tracing fixes, cube gradients and sparse textures.
-- [Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD) contributed the overlay, ambient lighting work and pipeline workers, with work by romainhedouin.
-- [FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY) and [myokex/victory-amd](https://github.com/myokex/victory-amd) are part of the project's lineage. The latter includes page-view and title-memory work by Spexivus, joroyt, tightfall and Joshua Odom.
-- **Geckomacabre** and **cxy0072019-sketch** contributed texture read-back. **meshahid973**, **nullexxx**, **cxy0072019-sketch** and **welisonzika14-jpg** contributed fixes and reviewed changes through Vice-Tay pull requests.
-- [ivall/XCL](https://github.com/ivall/xcl) (GPL-2.0-only) served as a reference for title behaviour.
+- [TaynanGT/Vice-Tay](https://github.com/TaynanGT/Vice-Tay), the base of this fork, and
+  [Marvisak/VIctory](https://github.com/Marvisak/VIctory), which built the loader, the console
+  runtime, the Direct3D 12 backend and the shader recompiler.
+- [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA): mouse and
+  keyboard (ItsMK1's patches), console texture formats, the texture alias fix and the shader
+  division fix.
+- **codec-d/cool_fox** and its contributors: the region lock and the ray-tracing skip list.
+- [Dathinel/victory-4gb](https://github.com/Dathinel/victory-4gb): the hashes of the passes that
+  only prepare for ray tracing.
+- [edsuuu/VI-BR-PORT](https://github.com/edsuuu/VI-BR-PORT): decoration bake work this fork
+  measured against.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE), inherited from VIctory. Vice-Tay is independent of the title's developer and publisher.
+[GPL-3.0-or-later](LICENSE), inherited from VIctory. This project is independent of the title's
+developer and publisher.
